@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Грузовик</title>
+<style>
+:root{
+  --bg:#eef3ee;--line:#dde7dd;--text:#18261c;--muted:#5d6e61;
+  --btn:#18261c;--btn-text:#fbfdfb;--pad:#dbe8dc;--accent:#2f9e6b;
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px);
+  padding-bottom:env(safe-area-inset-bottom,0px);
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#101a13;--line:#223427;--text:#e6f0e8;--muted:#92a597;
+    --btn:#e6f0e8;--btn-text:#101a13;--pad:#223427;--accent:#4cc38a;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#101a13;--line:#223427;--text:#e6f0e8;--muted:#92a597;
+  --btn:#e6f0e8;--btn-text:#101a13;--pad:#223427;--accent:#4cc38a;
+}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{
+  background:var(--bg);color:var(--text);
+  font-family:"Trebuchet MS",system-ui,-apple-system,"Segoe UI",sans-serif;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:8px;padding:8px;box-sizing:border-box;
+  touch-action:none;overscroll-behavior:none;
+  -webkit-user-select:none;user-select:none;
+}
+.hud,.field,.zone{width:min(92vw,360px)}
+.hud{display:flex;justify-content:space-between;align-items:center;font-size:17px}
+.hud b{font-size:24px}
+.hud span{color:var(--muted);font-size:14px}
+.tools{display:flex;gap:6px}
+.tools button{background:var(--pad);border-radius:10px;padding:7px 10px;font-size:14px}
+.field{aspect-ratio:360/440}
+canvas{width:100%;height:100%;display:block;border-radius:6px;border:2px solid var(--line);image-rendering:pixelated}
+.zone{min-height:96px;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.panel{text-align:center}
+.panel h1{margin:0 0 4px;font-size:22px}
+.panel p{margin:0 0 8px;color:var(--muted);font-size:14px;line-height:1.35}
+button{font:inherit;cursor:pointer;border:0;color:var(--text)}
+.go{background:var(--btn);color:var(--btn-text);padding:11px 28px;border-radius:12px;font-size:17px;font-weight:700}
+.pad{display:grid;grid-template-columns:repeat(2,minmax(0,150px));gap:12px;width:100%;justify-content:center}
+.pad button{background:var(--pad);border-radius:14px;font-size:30px;height:78px}
+.pad button:active{background:var(--accent)}
+button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+</style>
+</head>
+<body>
+<div class="hud">
+  <div>Собрано <b id="got">0</b> <span>из <span id="goal"></span></span></div>
+  <div class="tools">
+    <button id="speedBtn" aria-label="Скорость"></button>
+    <button id="sndBtn" aria-label="Музыка">🔊</button>
+  </div>
+</div>
+<div class="field"><canvas id="c"></canvas></div>
+<div class="zone">
+  <div class="panel" id="panel">
+    <h1 id="pTitle"></h1><p id="pText"></p>
+    <button class="go" id="goBtn"></button>
+  </div>
+  <div class="pad" id="pad" hidden>
+    <button data-d="-1" aria-label="Влево">⬅️</button>
+    <button data-d="1" aria-label="Вправо">➡️</button>
+  </div>
+</div>
+<audio id="music" src="music.mp3" preload="auto" loop></audio>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script>
+/* ===== настройки, которые удобно менять ===== */
+const WORD="ОСОБНЯК ДАНИЛЕВСКОГО";   // слово/фраза, которое собирается в нижнем ряду
+const SPEEDS=[{v:130,l:'🐢 Медленно'},{v:185,l:'🚶 Средне'},{v:250,l:'🐇 Быстро'}]; // пикселей в секунду
+const ROW_GAP=150;                    // расстояние между рядами кубиков (px)
+const WRONG_MARK='✖';                 // что рисуется на «неправильных» кубиках (сейчас крест)
+
+/* ===== геометрия ===== */
+const W=360,H=440,LANES=5,LANE=W/LANES,CS=56,STRIP=40,PX=4;
+const TH=15*PX, TW=10*PX;
+const TY=H-STRIP-TH-14;               // положение грузовика по вертикали
+
+/* ===== пиксель-арт грузовика (вид сверху, едет вверх) ===== */
+const TRUCK=[
+"..cccccc..",
+".kwwwwwwk.",
+".kwwwwwwk.",
+".kcccccck.",
+"..cccccc..",
+".bbbbbbbb.",
+".bllllllb.",
+"kbllllllbk",
+"kbllllllbk",
+".bllllllb.",
+"kbllllllbk",
+"kbllllllbk",
+".bllllllb.",
+".bbbbbbbb.",
+".k......k."
+];
+const PAL={c:'#f2b134',w:'#9fd3ff',k:'#1b1d22',b:'#b8402a',l:'#e0693f'};
+
+const $=id=>document.getElementById(id);
+const cv=$('c'), ctx=cv.getContext('2d');
+const dpr=Math.min(window.devicePixelRatio||1,3);
+cv.width=W*dpr; cv.height=H*dpr; ctx.setTransform(dpr,0,0,dpr,0,0);
+$('goal').textContent=WORD.length;
+
+const tg=(window.Telegram&&window.Telegram.WebApp&&window.Telegram.WebApp.initData)?window.Telegram.WebApp:null;
+if(tg){tg.ready();tg.expand();if(tg.disableVerticalSwipes)tg.disableVerticalSwipes();}
+
+let lane,xv,cubes,got,dist,roadOff,state,si=0,raf=0,last=0,crash=null;
+
+/* ---------- панель под полем ---------- */
+function showPanel(title,text,btn){
+  $('pTitle').textContent=title; $('pText').textContent=text; $('goBtn').textContent=btn;
+  $('pad').hidden=true; $('panel').hidden=false;
+}
+function hidePanel(){ $('panel').hidden=true; $('pad').hidden=false; }
+
+/* ---------- отрисовка ---------- */
+function drawTruck(x){
+  for(let r=0;r<TRUCK.length;r++)for(let c=0;c<10;c++){
+    const ch=TRUCK[r][c]; if(ch==='.')continue;
+    ctx.fillStyle=PAL[ch]; ctx.fillRect(Math.round(x)+c*PX,TY+r*PX,PX,PX);
+  }
+}
+function drawLetter(ch,cx,cy,size,color){
+  ctx.fillStyle=color;
+  if(ch===' '){ctx.fillRect(cx-3,cy-3,6,6);return;}   // пробел = квадратная точка
+  ctx.font='700 '+size+'px "Courier New",monospace';
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillText(ch,cx,cy+1);
+}
+function drawCube(c){
+  const x=c.lane*LANE+(LANE-CS)/2, y=Math.round(c.y);
+  ctx.fillStyle=c.ok?'#1f7a45':'#8f241b'; ctx.fillRect(x,y,CS,CS);
+  ctx.fillStyle=c.ok?'#3fbf6f':'#e0493c'; ctx.fillRect(x+4,y+4,CS-8,CS-8);
+  if(c.ok){ drawLetter(c.ch,x+CS/2,y+CS/2,32,'#fff'); }
+  else{
+    ctx.fillStyle='#fff';
+    ctx.font='700 30px "Courier New",monospace'; ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillText(WRONG_MARK,x+CS/2,y+CS/2+1);
+  }
+}
+function draw(){
+  // дорога
+  ctx.fillStyle='#3a3f4b'; ctx.fillRect(0,0,W,H);
+  ctx.fillStyle='rgba(255,255,255,.5)';
+  for(let i=1;i<LANES;i++)for(let y=-40+roadOff%40;y<H;y+=40)ctx.fillRect(i*LANE-1,y,3,20);
+  // бортики по краям (врезаться нельзя)
+  for(let y=-40+roadOff%40;y<H;y+=20){
+    const odd=Math.round((y-roadOff%40+40)/20)%2===0;
+    ctx.fillStyle=odd?'#e0493c':'#f1f1f1';
+    ctx.fillRect(0,y,6,20); ctx.fillRect(W-6,y,6,20);
+  }
+  cubes.forEach(drawCube);
+  // грузовик
+  let tx=xv-TW/2;
+  if(crash&&crash.type==='edge')tx+=crash.side*14;
+  drawTruck(tx);
+  if(crash){
+    ctx.strokeStyle='#ffe14a'; ctx.lineWidth=3;
+    if(crash.type==='cube'){const c=crash.cube;ctx.strokeRect(c.lane*LANE+(LANE-CS)/2-2,Math.round(c.y)-2,CS+4,CS+4);}
+    else ctx.strokeRect(tx-3,TY-3,TW+6,TH+6);
+  }
+  // нижний ряд: собранные буквы
+  ctx.fillStyle='#1d2027'; ctx.fillRect(0,H-STRIP,W,STRIP);
+  const sw=W/WORD.length;
+  for(let i=0;i<WORD.length;i++){
+    const x=i*sw+1, y=H-STRIP+(STRIP-sw+2)/2, s=sw-2;
+    if(i<got){
+      ctx.fillStyle='#3fbf6f'; ctx.fillRect(x,y,s,s);
+      drawLetter(WORD[i],x+s/2,y+s/2,Math.round(s*0.78),'#fff');
+    }else{
+      ctx.strokeStyle='rgba(255,255,255,.18)'; ctx.lineWidth=1; ctx.strokeRect(x+.5,y+.5,s-1,s-1);
+    }
+  }
+}
+
+/* ---------- логика ---------- */
+function spawnRow(){
+  const lanes=[0,1,2,3,4].sort(()=>Math.random()-.5);
+  // правильный кубик: только один на экране, всегда следующая по порядку буква
+  if(!cubes.some(c=>c.ok)&&Math.random()<0.85)
+    cubes.push({lane:lanes.pop(),y:-CS,ok:true,ch:WORD[got]});
+  const nWrong=Math.random()<0.5?1:2;     // всегда остаётся минимум 3 безопасные полосы
+  for(let i=0;i<nWrong;i++)cubes.push({lane:lanes.pop(),y:-CS,ok:false});
+}
+function reset(){
+  cancelAnimationFrame(raf);
+  lane=2; xv=lane*LANE+LANE/2; cubes=[]; got=0; dist=0; roadOff=0; crash=null; state='ready';
+  spawnRow(); hud(); draw();
+  showPanel('Грузовик','Таранить зелёные кубики с буквами по порядку, объезжать красные. Края дороги тоже опасны. Кнопки ⬅️ ➡️ или стрелки.','Старт');
+}
+function hud(){ $('got').textContent=got; }
+function start(){
+  if(state==='run')return;
+  state='run'; hidePanel(); playMusic();
+  last=performance.now(); raf=requestAnimationFrame(loop);
+}
+function end(win,info){
+  cancelAnimationFrame(raf); state=win?'win':'over'; crash=info||null;
+  draw();   // поле остаётся на экране «замороженным»
+  if(win) showPanel('Успех!','Слово собрано целиком. Прочитайте его в нижнем ряду.',tg?'Продолжить':'Сыграть ещё');
+  else showPanel('Авария!',(info&&info.type==='edge'?'Врезались в бортик. ':'Врезались в красный кубик. ')+'Собрано '+got+' из '+WORD.length+'. Поле заморожено, можно всё рассмотреть.','Ещё раз');
+}
+function loop(ts){
+  if(state!=='run')return;
+  const dt=Math.min((ts-last)/1000,0.05); last=ts;
+  const v=SPEEDS[si].v;
+  roadOff=(roadOff+v*dt)%40;
+  dist+=v*dt; if(dist>=ROW_GAP){dist-=ROW_GAP;spawnRow();}
+  xv+=(lane*LANE+LANE/2-xv)*Math.min(1,dt*18);
+  cubes.forEach(c=>c.y+=v*dt);
+  for(const c of cubes){
+    if(c.lane===lane&&c.y+CS>TY+6&&c.y<TY+TH-6){
+      if(c.ok){ c.gone=true; got++; hud(); if(got>=WORD.length){cubes=cubes.filter(k=>!k.gone);end(true);return;} }
+      else{ end(false,{type:'cube',cube:c}); return; }
+    }
+  }
+  cubes=cubes.filter(c=>!c.gone&&c.y<H-STRIP);   // пропущенный правильный кубик вернётся позже
+  draw();
+  raf=requestAnimationFrame(loop);
+}
+function move(d){
+  if(state==='win'||state==='over')return;
+  if(state==='ready')start();
+  const n=lane+d;
+  if(n<0||n>=LANES){ end(false,{type:'edge',side:d}); return; }
+  lane=n;
+}
+
+/* ---------- управление ---------- */
+$('goBtn').onclick=()=>{
+  if(state==='ready')start();
+  else if(state==='win'&&tg)tg.sendData(JSON.stringify({game:'truck',result:'win'}));
+  else{reset();start();}
+};
+document.querySelectorAll('.pad button').forEach(b=>
+  b.addEventListener('pointerdown',e=>{e.preventDefault();move(+b.dataset.d);}));
+addEventListener('keydown',e=>{
+  const d={ArrowLeft:-1,ArrowRight:1,a:-1,d:1}[e.key];
+  if(d){e.preventDefault();move(d);}
+});
+
+/* ---------- скорость ---------- */
+const speedBtn=$('speedBtn');
+speedBtn.textContent=SPEEDS[si].l;
+speedBtn.onclick=()=>{ si=(si+1)%SPEEDS.length; speedBtn.textContent=SPEEDS[si].l; };
+
+/* ---------- музыка ---------- */
+const music=$('music'), sndBtn=$('sndBtn');
+let soundOn=true; music.volume=0.5;
+music.addEventListener('error',()=>{sndBtn.hidden=true;});
+function playMusic(){ if(soundOn) music.play().catch(()=>{}); }
+sndBtn.onclick=()=>{
+  soundOn=!soundOn; sndBtn.textContent=soundOn?'🔊':'🔇';
+  if(soundOn)playMusic(); else music.pause();
+};
+
+reset();
+</script>
+</body>
+</html>
