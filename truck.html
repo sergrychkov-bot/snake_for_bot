@@ -53,7 +53,7 @@ button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 </head>
 <body>
 <div class="hud">
-  <div>Собрано <b id="got">0</b> <span>из <span id="goal"></span></span></div>
+  <div>Догнали <b id="got">0</b> <span>из <span id="goal"></span></span></div>
   <div class="tools"><button id="sndBtn" aria-label="Музыка">🔊</button></div>
 </div>
 <div class="field"><canvas id="c"></canvas></div>
@@ -72,10 +72,10 @@ button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 <script>
 /* ===== настройки, которые удобно менять ===== */
 const WORD="ОСОБНЯК ДАНИЛЕВСКОГО";   // слово/фраза, которое собирается в нижнем ряду
-const CUBE_SPEED=250;                 // скорость кубиков и машин, px/с. В прототипе: медленно 130, средне 185, быстро 250
+const CUBE_SPEED=240;                 // скорость кубиков и машин, px/с. В прототипе: медленно 130, средне 185, быстро 250
 const ROAD_FACTOR=2;                  // дорога и бортики едут в 2 раза быстрее кубиков
 const HAZARD_SPEED=CUBE_SPEED*ROAD_FACTOR;  // яма и брёвна «едут» со скоростью дороги (быстрее машин)
-const HAZARD_FROM=9;                    // после стольких собранных кубиков буквы и препятствия (яма / брёвна) начинают чередоваться
+const HAZARD_FROM=8;                    // после стольких собранных кубиков буквы и препятствия (яма / брёвна) начинают чередоваться
 const TRUCK_SHARE=0.3;                // доля фур среди препятствий (остальное легковые)
 const ROW_GAP=150;                    // расстояние между рядами препятствий (px)
 const ROAD_SPEED=CUBE_SPEED*ROAD_FACTOR;
@@ -286,7 +286,7 @@ function reset(){
   cancelAnimationFrame(raf);
   lane=2; xv=lane*LANE+LANE/2; cubes=[]; got=0; dist=0; roadOff=0; crash=null; needHazard=false; state='ready';
   spawnRow(); hud(); draw();
-  showPanel('Гонки','Собирайте зелёные кубики с буквами по порядку, обгоняйте машины. Бортики, ямы и брёвна это авария. Кнопки ⬅️ ➡️ или стрелки.','Старт');
+  showPanel('Гонки','Догони всех мотоциклистов. Кнопки ⬅️ ➡️ или стрелки.','Старт');
 }
 function hud(){ $('got').textContent=got; }
 function start(){
@@ -297,10 +297,10 @@ function start(){
 function end(win,info){
   cancelAnimationFrame(raf); state=win?'win':'over'; crash=info||null;
   draw();   // поле остаётся на экране «замороженным»
-  if(win) showPanel('Успех!','Читай слова в нижнем ряду.',tg?'Проверим твой ответ':'Ещё раз');
+  if(win) showPanel('Успех!','Запоминай слова внизу.',tg?'Проверим твой ответ':'Ещё раз');
   else{
-    const why=!info||info.type==='edge'?'Обочина!':(info.type==='hazard'?(info.cube.art==='pit'?'Яма!':'Бревна!'):'Подрезал!');
-    showPanel('Авария!',why+' Собрано '+got+' из '+WORD.length+' ','Ещё раз');
+    const why=!info||info.type==='edge'?'Обочина.':(info.type==='hazard'?(info.cube.art==='pit'?'Яма на дороге.':'Бревна на дороге.'):'Подрезал.');
+    showPanel('Авария!',why+' Догнали '+got+' из '+WORD.length+' ','Ещё раз');
   }
 }
 function loop(ts){

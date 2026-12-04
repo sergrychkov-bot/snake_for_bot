@@ -83,10 +83,10 @@ button:focus-visible{outline:3px solid var(--snake);outline-offset:2px}
 const PHRASE="ОСОБНЯК ДАНИЛЕВСКОГО";  // 20 символов, по одному на съеденный кубик
 const BLANKS=3;                       // первые кубики змейки без букв (1-й с зубами, 2-й с глазами)
 const ROCK_FROM=8;                    // после стольких съеденных кубиков (после «точки») к каждой букве добавляется камень
-const TICK=175;                       // шаг игры, мс (меньше = быстрее). Раньше: медленно 300, средне 220, быстро 150
+const TICK=200;                       // шаг игры, мс (меньше = быстрее). Раньше: медленно 300, средне 220, быстро 150
 const GATES_WRAP=true;                // true: ворота ведут на противоположную сторону; false: выход через ворота = проигрыш
-const ROCKS_VANISH=false;              // true: камень исчезает, когда съеден съедобный кубик (новая пара «буква + камень»); false: камни остаются на поле и копятся
-const FRAME_STYLE="fence";            // рамка по периметру: "fence" (забор) или "grass" (трава)
+const ROCKS_VANISH=false;             // true: камень исчезает, когда съеден съедобный кубик (новая пара «буква + камень»); false: камни остаются на поле и копятся
+const FRAME_STYLE="grass";            // рамка по периметру: "fence" (забор) или "grass" (трава)
 
 /* ===== геометрия ===== */
 const N=14, CELL=25, B=8;             // клеток по стороне, размер клетки, толщина границы
@@ -252,7 +252,7 @@ function reset(){
   snake=[{x:7,y:10},{x:6,y:10},{x:5,y:10}];
   dir=DIRS.right; state='ready';
   placePair(); hud(); draw();
-  showPanel('Змейка','Съешь '+GOAL+' кубиков, у каждого своя буква. '+(ROCKS_VANISH?'Камни есть не стоит.':'Камни есть не стоит.')+'..','Старт!');
+  showPanel('Змейка','Съешь '+GOAL+' яблочек. '+(ROCKS_VANISH?'Камни есть не стоит.':'Камни есть не стоит.'),'Старт!');
 }
 function start(){
   if(state==='run')return;
@@ -262,10 +262,10 @@ function start(){
 function end(win,cause,obj){
   clearInterval(timer); state=win?'win':'over'; deadCause=win?null:cause; deadObj=obj||null;
   draw();   // поле остаётся на экране «замороженным»
-  if(win) showPanel('Успех!','Собраны '+GOAL+' кубиков. Запоминай буквы вдоль змейки.',tg?'Проверим твой ответ':'Ещё раз');
+  if(win) showPanel('Успех','Съедено '+GOAL+' яблочек. Запоминай буквы вдоль змейки.',tg?'Проверим твой ответ':'Ещё раз');
   else{
-    const why={wall:'Забор!',self:'Укус!',rock:'Камень!'}[cause];
-    showPanel('Провал.',why+' Собрано '+eatenCount()+' из '+GOAL+'. Можешь передохнуть.','Ещё раз');
+    const why={wall:'Забор.',self:'Укусил сам себя.',rock:'Камень.'}[cause];
+    showPanel('Провал!',why+' Съедено '+eatenCount()+' из '+GOAL+'. Можешь передохнуть.','Ещё раз');
   }
 }
 function step(){
