@@ -67,7 +67,7 @@ button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
     <button data-d="1" aria-label="Вправо">➡️</button>
   </div>
 </div>
-<audio id="music" src="music.mp3" preload="auto" loop></audio>
+<audio id="music" src="universe.mp3" preload="auto" loop></audio>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script>
 /* ===== настройки, которые удобно менять ===== */
@@ -297,10 +297,10 @@ function start(){
 function end(win,info){
   cancelAnimationFrame(raf); state=win?'win':'over'; crash=info||null;
   draw();   // поле остаётся на экране «замороженным»
-  if(win) showPanel('Успех!','Слово собрано целиком. Прочитайте его в нижнем ряду.',tg?'Продолжить':'Сыграть ещё');
+  if(win) showPanel('Успех!','Читай слова в нижнем ряду.',tg?'Проверим твой ответ':'Ещё раз');
   else{
-    const why=!info||info.type==='edge'?'Врезались в бортик.':(info.type==='hazard'?(info.cube.art==='pit'?'Влетели в яму.':'Врезались в брёвна.'):'Врезались в машину.');
-    showPanel('Авария!',why+' Собрано '+got+' из '+WORD.length+'. Поле заморожено, можно всё рассмотреть.','Ещё раз');
+    const why=!info||info.type==='edge'?'Обочина!':(info.type==='hazard'?(info.cube.art==='pit'?'Яма!':'Бревна!'):'Подрезал!');
+    showPanel('Авария!',why+' Собрано '+got+' из '+WORD.length+' ','Ещё раз');
   }
 }
 function loop(ts){
