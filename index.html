@@ -264,8 +264,8 @@ function end(win,cause,obj){
   draw();   // поле остаётся на экране «замороженным»
   if(win) showPanel('Успех!','Собраны '+GOAL+' кубиков. Запоминай буквы вдоль змейки.',tg?'Проверим твой ответ':'Ещё раз');
   else{
-    const why={wall:'Забор!',self:'Укусил себя!',rock:'Камни не съедобны!'}[cause];
-    showPanel('Не вышло.',why+' Собрано '+eatenCount()+' из '+GOAL+'. Можешь передохнуть.','Ещё раз');
+    const why={wall:'Забор!',self:'Укус!',rock:'Камень!'}[cause];
+    showPanel('Провал.',why+' Собрано '+eatenCount()+' из '+GOAL+'. Можешь передохнуть.','Ещё раз');
   }
 }
 function step(){
