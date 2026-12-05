@@ -82,6 +82,7 @@ button:focus-visible{outline:3px solid var(--snake);outline-offset:2px}
 /* ===== настройки, которые удобно менять ===== */
 const PHRASE="ОСОБНЯК ДАНИЛЕВСКОГО";  // 20 символов, по одному на съеденный кубик
 const BLANKS=3;                       // первые кубики змейки без букв (1-й с зубами, 2-й с глазами)
+const FORWARD_COUNT=8;                // первые столько букв встают по порядку (О, С, О, Б...); дальше буквы идут с конца фразы (20-я, 19-я, ...) и встают в обратном порядке
 const ROCK_FROM=8;                    // после стольких съеденных кубиков (после «точки») к каждому яблочку добавляется препятствие: камень и кирпич чередуются
 const TICK=200;                       // шаг игры, мс (меньше = быстрее). Раньше: медленно 300, средне 220, быстро 150
 const GATES_WRAP=true;                // true: ворота ведут на противоположную сторону; false: выход через ворота = проигрыш
@@ -109,6 +110,13 @@ const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim
 const gateRow=y=>y===GY||y===GY+1;
 const inGate=(x,y)=>(x===0||x===N-1)&&gateRow(y);
 const eatenCount=()=>snake.length-BLANKS;
+function letterAt(i){               // буква кубика с номером i (0 = голова); null = кубик без буквы
+  const k=i-BLANKS;                 // номер среди съеденных
+  if(k<0)return null;
+  if(k<FORWARD_COUNT)return PHRASE[k];
+  const r=eatenCount()-FORWARD_COUNT;                      // сколько букв «с конца» уже добавлено
+  return PHRASE[PHRASE.length-r+(k-FORWARD_COUNT)];        // последние r букв фразы, по порядку; новая буква встаёт перед ними
+}
 
 /* ---------- панель под полем ---------- */
 function showPanel(title,text,btn){
@@ -264,7 +272,7 @@ function draw(){
   blocks.forEach(drawBlock);
   snake.forEach((s,i)=>{
     box(s,C.snake,'rgba(0,0,0,.28)');
-    if(i>=BLANKS) letter(PHRASE[i-BLANKS],s,C.ink);   // буквы начинаются с первого съеденного кубика
+    const ch=letterAt(i); if(ch!==null) letter(ch,s,C.ink);   // буквы начинаются с первого съеденного кубика
   });
   teeth(snake[0],Math.atan2(dir.y,dir.x));
   if(snake.length>1){const f=face(1);eyes(snake[1],Math.atan2(f.y,f.x));}
