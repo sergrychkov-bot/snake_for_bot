@@ -77,11 +77,20 @@ const ROAD_FACTOR=2;                  // дорога и бортики едут
 const HAZARD_SPEED=CUBE_SPEED*ROAD_FACTOR;  // яма и брёвна «едут» со скоростью дороги (быстрее машин)
 const HAZARD_FROM=8;                    // после стольких собранных кубиков буквы и препятствия (яма / брёвна) начинают чередоваться
 const TRUCK_SHARE=0.3;                // доля фур среди препятствий (остальное легковые)
-const ROW_GAP=150;                    // расстояние между рядами препятствий (px)
+const CAR_GAP=94;                     // вертикальный просвет между рядами машин, px (от низа одной до верха следующей, считая от кубика 56 px; у фуры просвет меньше)
+const FORWARD_COUNT=9;                // первые столько букв собираются слева направо (1..9), остальные с конца справа налево (20, 19, ... 10)
+const SCOOTER_FACTOR=1.2;             // скорость мотороллера по дороге относительно остального потока (1.2 = на 20% быстрее). На экране он поэтому приближается к нам медленнее
+const SCOOTER_LOOKAHEAD=60;           // за сколько px до машины впереди мотороллер начинает перестраиваться
+const SCOOTER_NO_SWERVE=150;          // ближе этого расстояния до полицейской машины мотороллер уже не перестраивается (чтобы не уворачиваться в последний момент)
+const ORDER=[];                       // порядок появления букв: индекс буквы в слове = её место в нижнем ряду
+for(let i=0;i<Math.min(FORWARD_COUNT,WORD.length);i++)ORDER.push(i);
+for(let i=WORD.length-1;i>=FORWARD_COUNT;i--)ORDER.push(i);
 const ROAD_SPEED=CUBE_SPEED*ROAD_FACTOR;
+const SCOOTER_SPEED=Math.max(0,ROAD_SPEED-SCOOTER_FACTOR*(ROAD_SPEED-CUBE_SPEED));   // скорость мотороллера на экране (при 1.2 это 0.8 от скорости машин)
 
 /* ===== геометрия ===== */
 const W=360,H=440,LANES=5,LANE=W/LANES,CS=56,STRIP=40,PX=4;
+const ROW_GAP=CS+CAR_GAP;             // шаг между рядами машин
 const TW=9*PX, TH=11*PX;
 const TY=H-STRIP-TH-14;               // положение полицейской машины по вертикали
 
@@ -173,6 +182,23 @@ const LOGS=[
 const PIT_PAL={r:'#6b7280',d:'#1c1f26',k:'#0a0b0e',c:'#262a33'};
 const LOGS_PAL={h:'#b98550',b:'#8a5a2b',n:'#5a3817',e:'#e0c08a',k:'#5a3817'};
 const truckPal=c=>({...BASE,a:c[0],b:'#8d97a3',l:'#c3cad1'});
+const SCOOTER=[                       // зелёный мотороллер-курьер; коробка с пиццей: q = светло-зелёная рамка, p = зелёный фон (внутри 10×5 пикселей = 40×20 px, там белая буква)
+".....kk.....",
+"....gggg....",
+"...kkkkkk...",
+"...jjhhjj...",
+"...jjhhjj...",
+"....gggg....",
+"qqqqqqqqqqqq",
+"qppppppppppq",
+"qppppppppppq",
+"qppppppppppq",
+"qppppppppppq",
+"qppppppppppq",
+"qqqqqqqqqqqq",
+"...rr..rr..."
+];
+const SCOOTER_PAL={k:'#15171c',g:'#3fbf6f',j:'#1f7a45',h:'#f4f4f4',q:'#a8efbf',p:'#278f52',r:'#e0302b'};
 
 const $=id=>document.getElementById(id);
 const cv=$('c'), ctx=cv.getContext('2d');
@@ -213,9 +239,8 @@ function drawLetter(ch,cx,cy,size,color){
 function drawObj(c){
   const x=c.lane*LANE+(LANE-CS)/2, y=Math.round(c.y);
   if(c.kind==='ok'){
-    ctx.fillStyle='#1f7a45'; ctx.fillRect(x,y,CS,CS);
-    ctx.fillStyle='#3fbf6f'; ctx.fillRect(x+4,y+4,CS-8,CS-8);
-    drawLetter(c.ch,x+CS/2,y+CS/2,32,'#fff');
+    sprite(SCOOTER,c.px-SCOOTER[0].length*PX/2,c.y,SCOOTER_PAL);
+    drawLetter(c.ch,c.px,Math.round(c.y)+38,20,'#fff');   // буква на коробке с пиццей
   }else if(c.kind==='hazard'){
     const art=c.art==='pit'?PIT:LOGS, pal=c.art==='pit'?PIT_PAL:LOGS_PAL;
     sprite(art,c.lane*LANE+(LANE-art[0].length*PX)/2,c.y+(c.h-art.length*PX)/2,pal);
@@ -248,10 +273,10 @@ function draw(){
   }
   // нижний ряд: собранные буквы
   ctx.fillStyle='#1d2027'; ctx.fillRect(0,H-STRIP,W,STRIP);
-  const sw=W/WORD.length;
+  const sw=W/WORD.length, filled=ORDER.slice(0,got);   // какие места уже заняты
   for(let i=0;i<WORD.length;i++){
     const x=i*sw+1, y=H-STRIP+(STRIP-sw+2)/2, s=sw-2;
-    if(i<got){
+    if(filled.includes(i)){
       ctx.fillStyle='#3fbf6f'; ctx.fillRect(x,y,s,s);
       drawLetter(WORD[i],x+s/2,y+s/2,Math.round(s*0.78),'#fff');
     }else{
@@ -273,7 +298,7 @@ function spawnRow(){
   }
   // правильный кубик: только один на экране, всегда следующая по порядку буква; не пока едет препятствие
   if(!needHazard&&!cubes.some(c=>c.kind==='hazard'||c.kind==='ok')&&got<WORD.length&&Math.random()<0.85)
-    cubes.push({lane:lanes.pop(),y:-CS,h:CS,kind:'ok',ch:WORD[got]});
+    {const l=lanes.pop();cubes.push({lane:l,px:l*LANE+LANE/2,y:-CS,h:CS,kind:'ok',ch:WORD[ORDER[got]],speed:SCOOTER_SPEED});}
   // другие машины: легковая = 1 кубик, фура = 2 кубика в высоту
   const nWrong=hazardHere?1:(Math.random()<0.5?1:2);
   for(let i=0;i<nWrong;i++){
@@ -303,15 +328,33 @@ function end(win,info){
     showPanel('Авария!',why+' Догнали '+got+' из '+WORD.length+' ','Ещё раз');
   }
 }
+function steerScooter(c){             // мотороллер быстрее потока: догнал машину впереди (выше по экрану), перестраивается
+  c.speed=SCOOTER_SPEED;
+  let ahead=null;                     // ближайшая машина впереди в той же полосе
+  for(const o of cubes){
+    if(o===c||o.kind==='ok'||o.kind==='hazard'||o.lane!==c.lane||o.y>=c.y)continue;
+    if(!ahead||o.y>ahead.y)ahead=o;
+  }
+  if(!ahead||c.y-(ahead.y+ahead.h)>=SCOOTER_LOOKAHEAD)return;
+  const safeUp=SCOOTER_LOOKAHEAD+CS*0.6, safeDown=CS*0.6;   // запас в соседней полосе: машины сверху тоже нагоняют
+  const free=l=>l>=0&&l<LANES&&!cubes.some(o=>o!==c&&o.kind!=='ok'&&o.lane===l&&o.y+o.h>c.y-safeUp&&o.y<c.y+c.h+safeDown);
+  const opts=[c.lane-1,c.lane+1].filter(free).sort(()=>Math.random()-.5);
+  if(opts.length&&c.y<TY-SCOOTER_NO_SWERVE)c.lane=opts[0];
+  else c.speed=Math.max(c.speed,CUBE_SPEED);   // не вышло: едет со скоростью машины впереди, пока не освободится полоса
+}
 function loop(ts){
   if(state!=='run')return;
   const dt=Math.min((ts-last)/1000,0.05); last=ts;
   roadOff=(roadOff+ROAD_SPEED*dt)%240;
   dist+=CUBE_SPEED*dt; if(dist>=ROW_GAP){dist-=ROW_GAP;spawnRow();}
   xv+=(lane*LANE+LANE/2-xv)*Math.min(1,dt*18);
-  cubes.forEach(c=>c.y+=(c.kind==='hazard'?HAZARD_SPEED:CUBE_SPEED)*dt);
+  cubes.forEach(c=>{
+    if(c.kind==='ok'){steerScooter(c);c.px+=(c.lane*LANE+LANE/2-c.px)*Math.min(1,dt*10);c.y+=c.speed*dt;}
+    else c.y+=(c.kind==='hazard'?HAZARD_SPEED:CUBE_SPEED)*dt;
+  });
   for(const c of cubes){
-    if(c.lane===lane&&c.y+c.h>TY+6&&c.y<TY+TH-6){
+    const hitX=c.kind==='ok'?Math.abs(c.px-xv)<38:c.lane===lane;   // мотороллер может быть между полосами
+    if(hitX&&c.y+c.h>TY+6&&c.y<TY+TH-6){
       if(c.kind==='ok'){
         c.gone=true; got++; hud();
         if(got>=WORD.length){cubes=cubes.filter(k=>!k.gone);end(true);return;}

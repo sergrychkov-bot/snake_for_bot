@@ -82,10 +82,10 @@ button:focus-visible{outline:3px solid var(--snake);outline-offset:2px}
 /* ===== настройки, которые удобно менять ===== */
 const PHRASE="ОСОБНЯК ДАНИЛЕВСКОГО";  // 20 символов, по одному на съеденный кубик
 const BLANKS=3;                       // первые кубики змейки без букв (1-й с зубами, 2-й с глазами)
-const ROCK_FROM=8;                    // после стольких съеденных кубиков (после «точки») к каждой букве добавляется камень
+const ROCK_FROM=8;                    // после стольких съеденных кубиков (после «точки») к каждому яблочку добавляется препятствие: камень и кирпич чередуются
 const TICK=200;                       // шаг игры, мс (меньше = быстрее). Раньше: медленно 300, средне 220, быстро 150
 const GATES_WRAP=true;                // true: ворота ведут на противоположную сторону; false: выход через ворота = проигрыш
-const ROCKS_VANISH=false;             // true: камень исчезает, когда съеден съедобный кубик (новая пара «буква + камень»); false: камни остаются на поле и копятся
+const ROCKS_VANISH=false;             // true: препятствие (камень или кирпич) исчезает, когда съедено яблочко; false: препятствия остаются на поле и копятся
 const FRAME_STYLE="grass";            // рамка по периметру: "fence" (забор) или "grass" (трава)
 
 /* ===== геометрия ===== */
@@ -104,7 +104,7 @@ $('goal').textContent=GOAL;
 const tg=(window.Telegram&&window.Telegram.WebApp&&window.Telegram.WebApp.initData)?window.Telegram.WebApp:null;
 if(tg){tg.ready();tg.expand();if(tg.disableVerticalSwipes)tg.disableVerticalSwipes();}
 
-let snake, dir, queue, food, rocks, timer, state, deadCause, deadObj, C={};
+let snake, dir, queue, food, blocks, timer, state, deadCause, deadObj, C={};
 const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const gateRow=y=>y===GY||y===GY+1;
 const inGate=(x,y)=>(x===0||x===N-1)&&gateRow(y);
@@ -132,17 +132,64 @@ function letter(ch,c,color){
   ctx.textAlign='center'; ctx.textBaseline='middle';
   ctx.fillText(ch,cx(c),cy(c)+1);
 }
-function drawRock(c){               // просто камень, без кубика
-  ctx.save(); ctx.translate(cx(c),cy(c)); ctx.scale(1.25,1.25);
-  ctx.fillStyle='rgba(0,0,0,.2)'; ctx.beginPath(); ctx.ellipse(1,7,9,2.6,0,0,6.283); ctx.fill();   // тень
-  ctx.beginPath();
-  [[-8,4],[-9,-2],[-4,-7],[3,-8],[9,-3],[8,4],[2,8],[-5,8]].forEach((q,i)=>i?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1]));
-  ctx.closePath();
-  ctx.fillStyle='#a3a9b3'; ctx.fill();
-  ctx.lineWidth=1.3; ctx.strokeStyle='#4a505a'; ctx.stroke();
-  ctx.fillStyle='#c9ced6'; ctx.beginPath(); ctx.moveTo(-4,-7); ctx.lineTo(3,-8); ctx.lineTo(1,-2); ctx.lineTo(-6,-1); ctx.closePath(); ctx.fill();   // светлая грань
-  ctx.strokeStyle='#6d737d'; ctx.lineWidth=1; ctx.beginPath(); ctx.moveTo(2,1); ctx.lineTo(5,4); ctx.lineTo(3,7); ctx.stroke();   // трещина
-  ctx.restore();
+/* ----- пиксельные рисунки: сетка 10×10 пикселей на клетку ----- */
+const ROCK=[
+".oooooooo.",
+"ollllllggo",
+"ollllgggdo",
+"olllgggggo",
+"oggggggddo",
+"oggggddddo",
+"ogggoggddo",
+"oddgggdddo",
+"oddddddddo",
+".oooooooo."
+];
+const ROCK_PAL={o:'#3b4048',g:'#8d939d',l:'#c3c8d0',d:'#6b717b'};
+function brickArt(w,h){             // кирпич: рамка, светлая грань сверху-слева, тень снизу-справа, крапинки
+  const a=[];
+  for(let j=0;j<h;j++){
+    let r='';
+    for(let i=0;i<w;i++){
+      let k='b';
+      if(i===0||j===0||i===w-1||j===h-1)k='o';
+      else if(j===1||i===1)k='l';
+      else if(j===h-2||i===w-2)k='d';
+      else if((i*7+j*13)%11===0)k=(i+j)%2?'l':'d';
+      r+=k;
+    }
+    a.push(r);
+  }
+  return a;
+}
+const BRICK_H=brickArt(20,10), BRICK_V=brickArt(10,20);   // кирпич размером в 2 клетки: горизонтальный или вертикальный
+const BRICK_PAL={o:'#5a2410',b:'#c4623a',l:'#e08a5e',d:'#9b4526'};
+const APPLE=[
+".....s.gg.",
+"..rrrsrrr.",
+".rrrrrrrrr",
+"rrhhrrrrrr",
+"rrhrrrrrrr",
+"rrrrrrrrrr",
+"rrrrrrrrdr",
+".rrrrrrrdr",
+"..rrrrrdd.",
+"...rr.rr.."
+];
+const APPLE_PAL={r:'#e0302b',h:'#ff8a80',d:'#a31d19',s:'#5a3817',g:'#3fbf6f'};
+function pix(art,ox,oy,pal){        // рисует пиксель-арт; границы пикселей округляются, чтобы не было швов
+  const U=CELL/10;
+  for(let r=0;r<art.length;r++)for(let c=0;c<art[r].length;c++){
+    const k=art[r][c]; if(k==='.')continue;
+    const x0=Math.round(ox+c*U), x1=Math.round(ox+(c+1)*U), y0=Math.round(oy+r*U), y1=Math.round(oy+(r+1)*U);
+    ctx.fillStyle=pal[k]; ctx.fillRect(x0,y0,x1-x0,y1-y0);
+  }
+}
+function drawApple(c){ pix(APPLE,B+c.x*CELL,B+c.y*CELL,APPLE_PAL); }   // съедобный кубик: красное яблочко без буквы
+function drawBlock(b){              // препятствие: камень (1 клетка) или кирпич (2 клетки)
+  const ox=B+b.x*CELL, oy=B+b.y*CELL;
+  if(b.kind==='rock')pix(ROCK,ox,oy,ROCK_PAL);
+  else pix(b.w>b.h?BRICK_H:BRICK_V,ox,oy,BRICK_PAL);
 }
 function teeth(c,angle){            // зубы на голове, смотрят в сторону движения
   ctx.save(); ctx.translate(cx(c),cy(c)); ctx.rotate(angle);
@@ -213,8 +260,8 @@ function draw(){
   const g0=B+GY*CELL;                // подсветка клеток у ворот
   ctx.fillStyle='rgba(242,177,52,.25)';
   ctx.fillRect(B,g0,CELL,2*CELL); ctx.fillRect(B+(N-1)*CELL,g0,CELL,2*CELL);
-  if(food){ box(food,'#f2b134','#a8741a'); letter(PHRASE[eatenCount()],food,'#2a1d00'); }
-  rocks.forEach(drawRock);
+  if(food) drawApple(food);
+  blocks.forEach(drawBlock);
   snake.forEach((s,i)=>{
     box(s,C.snake,'rgba(0,0,0,.28)');
     if(i>=BLANKS) letter(PHRASE[i-BLANKS],s,C.ink);   // буквы начинаются с первого съеденного кубика
@@ -223,36 +270,49 @@ function draw(){
   if(snake.length>1){const f=face(1);eyes(snake[1],Math.atan2(f.y,f.x));}
   if(deadCause){
     ctx.strokeStyle='#ffd400'; ctx.lineWidth=3;
-    const o=c=>{ctx.beginPath();ctx.roundRect(B+c.x*CELL+1,B+c.y*CELL+1,CELL-2,CELL-2,6);ctx.stroke();};
-    o(snake[0]); if(deadCause==='rock'&&deadObj)o(deadObj);
+    const o=(c,w,h)=>{ctx.beginPath();ctx.roundRect(B+c.x*CELL+1,B+c.y*CELL+1,(w||1)*CELL-2,(h||1)*CELL-2,6);ctx.stroke();};
+    o(snake[0]); if(deadObj)o(deadObj,deadObj.w,deadObj.h);
   }
 }
 function hud(){ $('eaten').textContent=eatenCount(); }
 
 /* ---------- логика ---------- */
-function placePair(){               // буква + (после «точки») камень
+function placePair(){               // яблоко + (после «точки») препятствие: камень, кирпич, камень, кирпич...
   food=null;
-  if(ROCKS_VANISH)rocks=[];         // камень исчезает вместе со съеденной буквой
+  if(ROCKS_VANISH)blocks=[];        // препятствие исчезает вместе со съеденным яблочком
   const got=eatenCount();
   if(got>=GOAL)return;
+  const inBlock=(b,x,y)=>x>=b.x&&x<b.x+b.w&&y>=b.y&&y<b.y+b.h;
+  const free=(x,y)=>x>=0&&y>=0&&x<N&&y<N&&!inGate(x,y)&&!snake.some(s=>s.x===x&&s.y===y)&&!blocks.some(b=>inBlock(b,x,y));
   const cells=[];
-  for(let x=0;x<N;x++)for(let y=0;y<N;y++)
-    if(!inGate(x,y)&&!snake.some(s=>s.x===x&&s.y===y)&&!rocks.some(r=>r.x===x&&r.y===y))cells.push({x,y});
+  for(let x=0;x<N;x++)for(let y=0;y<N;y++)if(free(x,y))cells.push({x,y});
   food=cells.splice(Math.floor(Math.random()*cells.length),1)[0];
-  if(got>=ROCK_FROM){
-    const h=snake[0], d=(a,b)=>Math.abs(a.x-b.x)+Math.abs(a.y-b.y);
-    const far=cells.filter(c=>d(c,h)>=3);                                   // не вплотную к голове
-    const strict=far.filter(c=>d(c,food)>=2&&rocks.every(r=>d(c,r)>=2));    // не рядом с буквой и другими камнями
-    const pool=strict.length?strict:(far.length?far:cells);
-    rocks.push(pool[Math.floor(Math.random()*pool.length)]);
-  }
+  if(got<ROCK_FROM)return;
+  const kind=(got-ROCK_FROM)%2===0?'rock':'brick';
+  const D=(a,b)=>Math.abs(a.x-b.x)+Math.abs(a.y-b.y);
+  const cellsOf=b=>{const a=[];for(let i=0;i<b.w;i++)for(let j=0;j<b.h;j++)a.push({x:b.x+i,y:b.y+j});return a;};
+  const isFood=(x,y)=>food.x===x&&food.y===y;
+  let cand=[];
+  cells.forEach(c=>{
+    if(kind==='rock'){cand.push({kind,x:c.x,y:c.y,w:1,h:1});return;}
+    if(free(c.x+1,c.y)&&!isFood(c.x+1,c.y))cand.push({kind,x:c.x,y:c.y,w:2,h:1});   // кирпич лёг горизонтально
+    if(free(c.x,c.y+1)&&!isFood(c.x,c.y+1))cand.push({kind,x:c.x,y:c.y,w:1,h:2});   // кирпич встал вертикально
+  });
+  const nearGate=c=>(c.x<=1||c.x>=N-2)&&(c.y===GY||c.y===GY+1);                     // не загораживаем ворота
+  const open=cand.filter(b=>cellsOf(b).every(c=>!nearGate(c)));
+  if(open.length)cand=open;
+  const h=snake[0];
+  const far=cand.filter(b=>cellsOf(b).every(c=>D(c,h)>=3));                         // не вплотную к голове
+  const strict=far.filter(b=>cellsOf(b).every(c=>D(c,food)>=2&&blocks.every(o=>cellsOf(o).every(oc=>D(c,oc)>=2))));
+  const pool=strict.length?strict:(far.length?far:cand);
+  if(pool.length)blocks.push(pool[Math.floor(Math.random()*pool.length)]);
 }
 function reset(){
-  clearInterval(timer); queue=[]; deadCause=null; deadObj=null; rocks=[];
+  clearInterval(timer); queue=[]; deadCause=null; deadObj=null; blocks=[];
   snake=[{x:7,y:10},{x:6,y:10},{x:5,y:10}];
   dir=DIRS.right; state='ready';
   placePair(); hud(); draw();
-  showPanel('Змейка','Съешь '+GOAL+' яблочек. '+(ROCKS_VANISH?'Камни есть не стоит.':'Камни есть не стоит.'),'Старт!');
+  showPanel('Змейка','Съешь '+GOAL+' яблочек. '+(ROCKS_VANISH?'Камни и кирпичи есть не стоит.':'Камни и кирпичи есть не стоит.'),'Старт!');
 }
 function start(){
   if(state==='run')return;
@@ -264,7 +324,7 @@ function end(win,cause,obj){
   draw();   // поле остаётся на экране «замороженным»
   if(win) showPanel('Успех','Съедено '+GOAL+' яблочек. Запоминай буквы вдоль змейки.',tg?'Проверим твой ответ':'Ещё раз');
   else{
-    const why={wall:'Забор.',self:'Укусил сам себя.',rock:'Камень.'}[cause];
+    const why={wall:'Забор.',self:'Укусил сам себя.',rock:'Камень.',brick:'Кирпич.'}[cause];
     showPanel('Провал!',why+' Съедено '+eatenCount()+' из '+GOAL+'. Можешь передохнуть.','Ещё раз');
   }
 }
@@ -274,11 +334,11 @@ function step(){
   if(GATES_WRAP&&gateRow(hy)&&(hx<0||hx>=N))hx=(hx+N)%N;     // проход через ворота
   if(hx<0||hy<0||hx>=N||hy>=N){end(false,'wall');return;}
   if(snake.some(s=>s.x===hx&&s.y===hy)){end(false,'self');return;}
-  const hitRock=rocks.find(r=>r.x===hx&&r.y===hy);
-  if(hitRock){end(false,'rock',hitRock);return;}
+  const hitBlock=blocks.find(b=>hx>=b.x&&hx<b.x+b.w&&hy>=b.y&&hy<b.y+b.h);
+  if(hitBlock){end(false,hitBlock.kind,hitBlock);return;}
   snake.unshift({x:hx,y:hy});
   if(food&&hx===food.x&&hy===food.y){
-    if(eatenCount()>=GOAL){food=null;if(ROCKS_VANISH)rocks=[];hud();end(true);return;}
+    if(eatenCount()>=GOAL){food=null;if(ROCKS_VANISH)blocks=[];hud();end(true);return;}
     placePair();
   }else snake.pop();
   hud(); draw();
