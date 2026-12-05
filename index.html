@@ -332,8 +332,8 @@ function end(win,cause,obj){
   draw();   // поле остаётся на экране «замороженным»
   if(win) showPanel('Успех','Съедено '+GOAL+' яблочек. Запоминай буквы вдоль змейки.',tg?'Проверим твой ответ':'Ещё раз');
   else{
-    const why={wall:'Забор.',self:'Укусил сам себя.',rock:'Камень.',brick:'Кирпич.'}[cause];
-    showPanel('Провал!',why+' Съедено '+eatenCount()+' из '+GOAL+'. Можешь передохнуть.','Ещё раз');
+    const why={wall:'Забор.',self:'Свой хвост.',rock:'Камень.',brick:'Кирпич.'}[cause];
+    showPanel('Провал',why+' Съедено '+eatenCount()+' из '+GOAL+'. Можешь передохнуть.','Ещё раз');
   }
 }
 function step(){
